@@ -15,8 +15,8 @@ const providerAccountId = "77777777-7777-4777-8777-777777777777";
 test("classic fallback correlates server phases without logging player or account data", async (t) => {
   const logs: Record<string, unknown>[] = [];
   t.mock.method(console, "info", (line: string) => { logs.push(JSON.parse(line)); });
-  const { deps } = dependencies();
   const requestId = "88888888-8888-4888-8888-888888888888";
+  const { deps } = dependencies(null, requestId);
   const result = await handleReyStart(request(validPayload, { "x-entry-request-id": requestId, "x-entry-flow-id": "invalid-private-input" }), deps);
   assert.equal(result.status, 200);
   assert.deepEqual(logs.map(row => row.stage).sort(), ["internal_chat_resolve", "account_resolve", "internal_chat_account_link", "gateway_handoff", "total"].sort());
@@ -43,10 +43,17 @@ test("classic entry records confirmed new accounts internally and never recovere
     deps.resolveAccount = async input => ({ ...await original(input), created });
     const outcomes: unknown[] = [];
     deps.recordAccountCreated = outcome => { outcomes.push(outcome); };
-    const result = await handleReyStart(request(validPayload), deps);
+    const entryRequest = request(validPayload);
+    const result = await handleReyStart(entryRequest, deps);
     assert.equal(result.status, 200);
     assert.equal(outcomes.length, created ? 1 : 0);
-    if (created) assert.deepEqual(outcomes[0], { userId: ownerId, landingId, promoCode: "LP-a1b2", providerAccountId, agencyId: 272 });
+    if (created) {
+      const landing = await deps.db.landing(landingId);
+      assert.deepEqual(outcomes[0], {
+        userId: ownerId, landingId, promoCode: "LP-a1b2", providerAccountId, agencyId: 272,
+        meta: { request: entryRequest, landing, fbc: undefined, fbp: validPayload.attribution.fbp },
+      });
+    }
   }
 });
 
@@ -68,7 +75,7 @@ function request(payload: unknown, headers: Record<string, string> = {}): Reques
   });
 }
 
-function dependencies(status: ReturnType<StartDependencies["api2Status"]> = null) {
+function dependencies(status: ReturnType<StartDependencies["api2Status"]> = null, expectedRequestId?: string) {
   const calls: string[] = [];
   const deps: StartDependencies = {
     db: {
@@ -101,6 +108,7 @@ function dependencies(status: ReturnType<StartDependencies["api2Status"]> = null
     async resolveAccount(accountRequest) {
       calls.push("api2");
       assert.deepEqual(accountRequest, {
+        ...(expectedRequestId ? { request_id: expectedRequestId } : {}),
         manager_id:1035, agency_id:272, external_user_id: playerId, name: "Martín", advisor_id: advisorId,
         advisor_slug: "gera", target_provider: "rey_de_ases",
       });
@@ -274,7 +282,7 @@ test("Template 9 classic preserves the existing T7 identity, account and handoff
 });
 
 test("classic entry uses saved per-landing policy without changing legacy behavior", async () => {
-  for (const policy of [undefined, { mode: "direct", seconds: 4 }, { mode: "credentials", seconds: 9 }]) {
+  for (const policy of [undefined, { mode: "direct", seconds: 4 }, { mode: "credentials", seconds: 9 }, { mode: "credentials_manual", seconds: 4 }]) {
     const { deps } = dependencies(), read = deps.db.landing, create = deps.createHandoff;
     deps.db.landing = async id => {
       const row = (await read(id))!;
@@ -285,6 +293,6 @@ test("classic entry uses saved per-landing policy without changing legacy behavi
     const response = await handleReyStart(request(validPayload), deps);
     assert.equal(response.status, 200);
     assert.deepEqual(seen, [policy ? { enabled: policy.mode === "credentials", seconds: policy.seconds,
-      continueButtonEnabled: policy.mode === "credentials" } : undefined]);
+      continueButtonEnabled: policy.mode !== "direct" } : undefined]);
   }
 });
