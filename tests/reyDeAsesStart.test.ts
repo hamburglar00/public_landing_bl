@@ -15,8 +15,8 @@ const providerAccountId = "77777777-7777-4777-8777-777777777777";
 test("classic fallback correlates server phases without logging player or account data", async (t) => {
   const logs: Record<string, unknown>[] = [];
   t.mock.method(console, "info", (line: string) => { logs.push(JSON.parse(line)); });
-  const { deps } = dependencies();
   const requestId = "88888888-8888-4888-8888-888888888888";
+  const { deps } = dependencies(null, requestId);
   const result = await handleReyStart(request(validPayload, { "x-entry-request-id": requestId, "x-entry-flow-id": "invalid-private-input" }), deps);
   assert.equal(result.status, 200);
   assert.deepEqual(logs.map(row => row.stage).sort(), ["internal_chat_resolve", "account_resolve", "internal_chat_account_link", "gateway_handoff", "total"].sort());
@@ -41,12 +41,20 @@ test("classic entry records confirmed new accounts internally and never recovere
     const { deps } = dependencies();
     const original = deps.resolveAccount;
     deps.resolveAccount = async input => ({ ...await original(input), created });
-    const outcomes: unknown[] = [];
+    const outcomes: Parameters<NonNullable<StartDependencies["recordAccountCreated"]>>[0][] = [];
     deps.recordAccountCreated = outcome => { outcomes.push(outcome); };
-    const result = await handleReyStart(request(validPayload), deps);
+    const start = request(validPayload);
+    const result = await handleReyStart(start, deps);
     assert.equal(result.status, 200);
     assert.equal(outcomes.length, created ? 1 : 0);
-    if (created) assert.deepEqual(outcomes[0], { userId: ownerId, landingId, promoCode: "LP-a1b2", providerAccountId, agencyId: 272 });
+    if (created) {
+      const {meta, ...outcome} = outcomes[0];
+      assert.deepEqual(outcome, { userId: ownerId, landingId, promoCode: "LP-a1b2", providerAccountId, agencyId: 272 });
+      assert.equal(meta?.request, start);
+      assert.equal(meta?.landing.id, landingId);
+      assert.equal(meta?.landing.user_id, ownerId);
+      assert.deepEqual(meta?.landing.landing_config, { layout: { template: 7 } });
+    }
   }
 });
 
@@ -68,7 +76,7 @@ function request(payload: unknown, headers: Record<string, string> = {}): Reques
   });
 }
 
-function dependencies(status: ReturnType<StartDependencies["api2Status"]> = null) {
+function dependencies(status: ReturnType<StartDependencies["api2Status"]> = null, requestId?: string) {
   const calls: string[] = [];
   const deps: StartDependencies = {
     db: {
@@ -101,6 +109,7 @@ function dependencies(status: ReturnType<StartDependencies["api2Status"]> = null
     async resolveAccount(accountRequest) {
       calls.push("api2");
       assert.deepEqual(accountRequest, {
+        ...(requestId ? { request_id: requestId } : {}),
         manager_id:1035, agency_id:272, external_user_id: playerId, name: "Martín", advisor_id: advisorId,
         advisor_slug: "gera", target_provider: "rey_de_ases",
       });
