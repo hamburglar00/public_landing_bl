@@ -274,7 +274,7 @@ test("Template 9 classic preserves the existing T7 identity, account and handoff
 });
 
 test("classic entry uses saved per-landing policy without changing legacy behavior", async () => {
-  for (const policy of [undefined, { mode: "direct", seconds: 4 }, { mode: "credentials", seconds: 9 }]) {
+  for (const policy of [undefined, { mode: "direct", seconds: 4 }, { mode: "credentials", seconds: 9 }, { mode: "credentials_manual", seconds: 2 }]) {
     const { deps } = dependencies(), read = deps.db.landing, create = deps.createHandoff;
     deps.db.landing = async id => {
       const row = (await read(id))!;
@@ -285,6 +285,20 @@ test("classic entry uses saved per-landing policy without changing legacy behavi
     const response = await handleReyStart(request(validPayload), deps);
     assert.equal(response.status, 200);
     assert.deepEqual(seen, [policy ? { enabled: policy.mode === "credentials", seconds: policy.seconds,
-      continueButtonEnabled: policy.mode === "credentials" } : undefined]);
+      continueButtonEnabled: policy.mode !== "direct" } : undefined]);
   }
+});
+
+test("a returning player skips the new-account manual Continue prompt", async () => {
+  const { deps } = dependencies();
+  const read = deps.db.landing, resolve = deps.resolveAccount, handoff = deps.createHandoff;
+  deps.db.landing = async id => {
+    const row = (await read(id))!;
+    return { ...row, config: { ...(row.config as object), gatewayEntry: { mode: "credentials_manual", seconds: 2 } } };
+  };
+  deps.resolveAccount = async input => ({ ...(await resolve(input)), created: false });
+  const policies: unknown[] = [];
+  deps.createHandoff = async (...args) => { policies.push(args[8]); return handoff(...args); };
+  assert.equal((await handleReyStart(request(validPayload), deps)).status, 200);
+  assert.deepEqual(policies, [{ enabled: false, seconds: 2, continueButtonEnabled: false }]);
 });

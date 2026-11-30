@@ -7,6 +7,20 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import Template7FastView from '@/components/Template7FastView';
 import type { LandingConfig } from '@/lib/landing/types';
 
+test('manual credentials render the Template 9 account screen on the classic URL', () => {
+  (globalThis as typeof globalThis & { React?: typeof React }).React = React;
+  const config = {
+    schemaVersion: 1, updatedAt: '', id: 'test', name: 'test', comment: '',
+    layout: { template: 9 as const, ctaPosition: 'bottom' as const },
+    tracking: { pixelId: '', postUrl: '', landingTag: '', target_provider: 'ganamos_net' as const },
+    content: { logoUrl: '', title: ['Nombre'], subtitle: [], ctaText: 'Continuar' },
+    gatewayEntry: { mode: 'credentials_manual', seconds: 2 },
+  };
+  const html = renderToStaticMarkup(React.createElement(Template7FastView, { slug: 'test', config }));
+  assert.match(html, /"entryTemplate":9/);
+  assert.match(html, /"creationScreen":true/);
+});
+
 for (const provider of ['rey_de_ases', 'ases_del_norte', 'ganamos_net', 'multi_skin'] as const) {
   test(`classic fast form preserves ${provider}, phone, attribution and identity without hydration`, () => {
     (globalThis as typeof globalThis & { React?: typeof React }).React = React;

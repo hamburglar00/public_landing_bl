@@ -224,9 +224,14 @@ export async function handleTemplate7Start(request: Request, deps: StartDependen
       const startedAt = performance.now();
       try { return await timedServerStage("template7_start", stage === "link" ? "internal_chat_account_link" : "gateway_handoff", task, undefined, trace); } finally { stageTimings[stage] = Math.round(performance.now() - startedAt); }
     }
+    const savedWait = gatewayEntryWait(effectiveConfig.gatewayEntry);
+    // Manual continuation is offered when credentials are issued for the first time.
+    const entryWait = !account.created && savedWait?.continueButtonEnabled && !savedWait.enabled
+      ? { ...savedWait, continueButtonEnabled: false }
+      : savedWait;
     const [, handoff] = await Promise.all([
       timed("link", async () => deps.linkProviderAccount?.(assigned, player, account)),
-      timed("handoff", () => deps.createHandoff(provider, assigned, effectiveDeviceId, player, account, skinCode, payload.promo_code, funnel, gatewayEntryWait(effectiveConfig.gatewayEntry))),
+      timed("handoff", () => deps.createHandoff(provider, assigned, effectiveDeviceId, player, account, skinCode, payload.promo_code, funnel, entryWait)),
     ]);
     stageTimings.finalize = Math.round(performance.now() - finalizeStartedAt);
     stageTimings.total = Math.round(performance.now() - flowStartedAt);
