@@ -41,18 +41,21 @@ test("classic entry records confirmed new accounts internally and never recovere
     const { deps } = dependencies();
     const original = deps.resolveAccount;
     deps.resolveAccount = async input => ({ ...await original(input), created });
-    const outcomes: unknown[] = [];
+    const outcomes: Parameters<NonNullable<StartDependencies["recordAccountCreated"]>>[0][] = [];
     deps.recordAccountCreated = outcome => { outcomes.push(outcome); };
-    const entryRequest = request(validPayload);
-    const result = await handleReyStart(entryRequest, deps);
+    const start = request(validPayload);
+    const result = await handleReyStart(start, deps);
     assert.equal(result.status, 200);
     assert.equal(outcomes.length, created ? 1 : 0);
     if (created) {
-      const landing = await deps.db.landing(landingId);
-      assert.deepEqual(outcomes[0], {
-        userId: ownerId, landingId, promoCode: "LP-a1b2", providerAccountId, agencyId: 272,
-        meta: { request: entryRequest, landing, fbc: undefined, fbp: validPayload.attribution.fbp },
-      });
+      const {meta, ...outcome} = outcomes[0];
+      assert.deepEqual(outcome, { userId: ownerId, landingId, promoCode: "LP-a1b2", providerAccountId, agencyId: 272 });
+      assert.equal(meta?.request, start);
+      assert.equal(meta?.fbc, undefined);
+      assert.equal(meta?.fbp, validPayload.attribution.fbp);
+      assert.equal(meta?.landing.id, landingId);
+      assert.equal(meta?.landing.user_id, ownerId);
+      assert.deepEqual(meta?.landing.landing_config, { layout: { template: 7 } });
     }
   }
 });
@@ -75,7 +78,7 @@ function request(payload: unknown, headers: Record<string, string> = {}): Reques
   });
 }
 
-function dependencies(status: ReturnType<StartDependencies["api2Status"]> = null, expectedRequestId?: string) {
+function dependencies(status: ReturnType<StartDependencies["api2Status"]> = null, requestId?: string) {
   const calls: string[] = [];
   const deps: StartDependencies = {
     db: {
@@ -108,7 +111,7 @@ function dependencies(status: ReturnType<StartDependencies["api2Status"]> = null
     async resolveAccount(accountRequest) {
       calls.push("api2");
       assert.deepEqual(accountRequest, {
-        ...(expectedRequestId ? { request_id: expectedRequestId } : {}),
+        ...(requestId ? { request_id: requestId } : {}),
         manager_id:1035, agency_id:272, external_user_id: playerId, name: "Martín", advisor_id: advisorId,
         advisor_slug: "gera", target_provider: "rey_de_ases",
       });
@@ -282,7 +285,7 @@ test("Template 9 classic preserves the existing T7 identity, account and handoff
 });
 
 test("classic entry uses saved per-landing policy without changing legacy behavior", async () => {
-  for (const policy of [undefined, { mode: "direct", seconds: 4 }, { mode: "credentials", seconds: 9 }, { mode: "credentials_manual", seconds: 4 }]) {
+  for (const policy of [undefined, { mode: "direct", seconds: 4 }, { mode: "credentials", seconds: 9 }, { mode: "credentials_manual", seconds: 2 }, { mode: "credentials_manual", seconds: 4 }]) {
     const { deps } = dependencies(), read = deps.db.landing, create = deps.createHandoff;
     deps.db.landing = async id => {
       const row = (await read(id))!;
@@ -295,4 +298,18 @@ test("classic entry uses saved per-landing policy without changing legacy behavi
     assert.deepEqual(seen, [policy ? { enabled: policy.mode === "credentials", seconds: policy.seconds,
       continueButtonEnabled: policy.mode !== "direct" } : undefined]);
   }
+});
+
+test("a returning player skips the new-account manual Continue prompt", async () => {
+  const { deps } = dependencies();
+  const read = deps.db.landing, resolve = deps.resolveAccount, handoff = deps.createHandoff;
+  deps.db.landing = async id => {
+    const row = (await read(id))!;
+    return { ...row, config: { ...(row.config as object), gatewayEntry: { mode: "credentials_manual", seconds: 2 } } };
+  };
+  deps.resolveAccount = async input => ({ ...(await resolve(input)), created: false });
+  const policies: unknown[] = [];
+  deps.createHandoff = async (...args) => { policies.push(args[8]); return handoff(...args); };
+  assert.equal((await handleReyStart(request(validPayload), deps)).status, 200);
+  assert.deepEqual(policies, [{ enabled: false, seconds: 2, continueButtonEnabled: false }]);
 });
