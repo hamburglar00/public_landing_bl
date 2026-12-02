@@ -30,7 +30,8 @@ import {
   TargetIntegrationError,
 } from "./integrations.server";
 import { normalizeArgentinaWhatsapp } from "../landing/argentinaWhatsapp";
-import { validateEntryFunnelContext, type EntryFunnelContext } from "../landing/entryFunnel";
+import { assignedExperiment } from "../template7/preparation.cjs";
+import { validExperimentCohort, validateEntryFunnelContext, type EntryFunnelContext } from "../landing/entryFunnel";
 import { recordConfirmedAccountRegistration, type ConfirmedAccountRegistration } from "./registrationStats.server";
 
 type LandingRow = { id: string; name: string; user_id: string; workspace_currency: string; config: unknown; landing_config: unknown };
@@ -55,7 +56,7 @@ export type StartDependencies = {
   resolvePlayer(input: PlayerResolveRequest): Promise<ResolvedPlayer>;
   resolveAccount(request: Api2ResolveAccountRequest): Promise<TargetAccount>;
   linkProviderAccount?(advisor: AssignedAdvisor, player: ResolvedPlayer, account: TargetAccount): Promise<LinkedProviderAccount>;
-  createHandoff(provider: TargetProvider, advisor: AssignedAdvisor, deviceId: string, player: ResolvedPlayer, account: TargetAccount, skinCode: MultiSkinCode | null, promoCode?: string, entryFunnel?: EntryFunnelContext, entryWait?: GatewayEntryWait): Promise<HandoffResult>;
+  createHandoff(provider: TargetProvider, advisor: AssignedAdvisor, deviceId: string, player: ResolvedPlayer, account: TargetAccount, skinCode: MultiSkinCode | null, promoCode?: string, entryFunnel?: EntryFunnelContext, entryWait?: GatewayEntryWait, safariTap?: boolean): Promise<HandoffResult>;
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -92,6 +93,7 @@ export function parsePayload(value: unknown): StartRequest | null {
     if (field) attribution[key] = field;
   }
   return {
+    ...(validExperimentCohort(data.experiment_cohort) ? { experiment_cohort: data.experiment_cohort } : {}),
     ...(funnel && funnel.landing_id === data.landing_id ? { entry_funnel: funnel } : {}),
     ...(data.card_index !== undefined ? { card_index: Number(data.card_index) } : {}),
     landing_id: String(data.landing_id), landing_slug: String(data.landing_slug), name,
@@ -229,9 +231,10 @@ export async function handleTemplate7Start(request: Request, deps: StartDependen
     const entryWait = !account.created && savedWait?.continueButtonEnabled && !savedWait.enabled
       ? { ...savedWait, continueButtonEnabled: false }
       : savedWait;
+    const safariTap = effectiveConfig.template === "template9" && assignedExperiment(landing.landing_config, payload.experiment_cohort)?.safari_tap === true;
     const [, handoff] = await Promise.all([
       timed("link", async () => deps.linkProviderAccount?.(assigned, player, account)),
-      timed("handoff", () => deps.createHandoff(provider, assigned, effectiveDeviceId, player, account, skinCode, payload.promo_code, funnel, entryWait)),
+      timed("handoff", () => deps.createHandoff(provider, assigned, effectiveDeviceId, player, account, skinCode, payload.promo_code, funnel, entryWait, safariTap)),
     ]);
     stageTimings.finalize = Math.round(performance.now() - finalizeStartedAt);
     stageTimings.total = Math.round(performance.now() - flowStartedAt);

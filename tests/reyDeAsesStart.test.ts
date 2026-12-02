@@ -284,6 +284,28 @@ test("Template 9 classic preserves the existing T7 identity, account and handoff
   assert.equal(calls.filter(call => call === "api2").length, 1);
 });
 
+test("classic fallback propagates only the published Safari cohort for new and returning T9 accounts", async () => {
+  for (const created of [true, false]) {
+    for (const [template, cohort, expected] of [
+      [9, "v1-6-6", true], [9, "v1-6-2", false], [9, "v1-4-4", false],
+      [9, "v1-6-7", false], [7, "v1-6-6", false], [9, undefined, false],
+    ] as const) {
+      const { deps } = dependencies();
+      const read = deps.db.landing, resolve = deps.resolveAccount, handoff = deps.createHandoff;
+      deps.db.landing = async id => {
+        const row = (await read(id))!;
+        return { ...row, config: { ...(row.config as object), template: "template" + template },
+          landing_config: { layout: { template }, entryExperimentMask: 6 } };
+      };
+      deps.resolveAccount = async input => ({ ...(await resolve(input)), created });
+      const values: unknown[] = [];
+      deps.createHandoff = async (...args) => { values.push(args[9]); return handoff(...args); };
+      assert.equal((await handleReyStart(request({ ...validPayload, experiment_cohort: cohort }), deps)).status, 200);
+      assert.deepEqual(values, [expected]);
+    }
+  }
+});
+
 test("classic entry uses saved per-landing policy without changing legacy behavior", async () => {
   for (const policy of [undefined, { mode: "direct", seconds: 4 }, { mode: "credentials", seconds: 9 }, { mode: "credentials_manual", seconds: 2 }, { mode: "credentials_manual", seconds: 4 }]) {
     const { deps } = dependencies(), read = deps.db.landing, create = deps.createHandoff;

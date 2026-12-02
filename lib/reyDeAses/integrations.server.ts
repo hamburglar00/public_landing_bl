@@ -35,14 +35,14 @@ function configuredOrigin(raw: string | undefined): URL {
   }
 }
 
-async function postJson(origin: URL, path: string, key: string | undefined, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function postJson(origin: URL, path: string, key: string | undefined, body: Record<string, unknown>, extraHeaders?: Record<string, string>): Promise<Record<string, unknown>> {
   if (!key) throw new TargetIntegrationError("integration_pending");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 7000);
   try {
     const response = await fetch(new URL(path, origin), {
       method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      headers: { ...extraHeaders, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
       signal: controller.signal,
       cache: "no-store",
@@ -190,6 +190,7 @@ export async function createProviderHandoff(
   promoCode?: string,
   entryFunnel?: import("../landing/entryFunnel").EntryFunnelContext,
   entryWait?: GatewayEntryWait,
+  safariTap = false,
 ): Promise<HandoffResult> {
   const origin = configuredOrigin(gatewayOriginFor(provider, skinCode));
   if (player.target_provider !== provider || account.platform !== provider || (provider === "multi_skin" && !skinCode) ||
@@ -213,7 +214,7 @@ export async function createProviderHandoff(
       } : provider === "multi_skin" ? {
         skin_code: skinCode, username: account.username, password: account.password,
       } : { username: account.username, password: account.password }),
-    });
+    }, safariTap ? { "X-Gateway-Presentation-Safari": "1" } : undefined);
   try {
     const handoffUrl = canonicalStartHandoffUrl(String(result.handoff_url ?? ""), origin.origin);
     if (provider === "rey_de_ases") {
