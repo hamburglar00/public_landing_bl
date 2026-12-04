@@ -8,7 +8,8 @@ import { getLandingPhone } from '@/lib/landing/getLandingPhone';
 import type { LandingConfig, LandingPhoneResponse } from '@/lib/landing/types';
 import {
   buildTrackingStorageKey,
-  buildTrackingStorageNamespace
+  buildTrackingStorageNamespace,
+  metaViewSessionKey
 } from '@/lib/tracking/clientStorage';
 import {
   firstNonEmpty,
@@ -216,7 +217,7 @@ function trackPaidViewContent(slug: string, config: LandingConfig) {
   const tracker = getLandingFbc({
     landingId: config.id, slug, workspaceCurrency: resolveWorkspaceCurrency(config), pixelId: pixel,
   });
-  const storageKey = 'atrio-meta-view-session:' + config.id;
+  const storageKey = metaViewSessionKey(config.id);
   let inFlight = false;
 
   async function send() {
@@ -231,6 +232,7 @@ function trackPaidViewContent(slug: string, config: LandingConfig) {
         session = crypto.randomUUID();
         sessionStorage.setItem(storageKey, session);
       }
+      if (!sessionStorage.getItem(storageKey + ':source')) sessionStorage.setItem(storageKey + ':source', fbc);
       inFlight = true;
       const response = await fetch('/api/journey-start', {
         method: 'POST',

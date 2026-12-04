@@ -12,7 +12,8 @@ import { getOrCreateDeviceId } from '@/lib/reyDeAses/deviceId';
 import { fetchWithEntryRecovery } from '@/lib/reyDeAses/request-recovery';
 import {
   buildTrackingStorageKey,
-  buildTrackingStorageNamespace
+  buildTrackingStorageNamespace,
+  readMetaViewSessionForContact
 } from '@/lib/tracking/clientStorage';
 import {
   firstNonEmpty,
@@ -1104,6 +1105,7 @@ export default function WhatsAppButton({
       const marketingParams = getQueryParamsSnapshot();
       const payload = {
         event_name: 'Contact',
+        meta_view_session_id: shouldSkipContact ? undefined : readMetaViewSessionForContact(config.id, fbc, eventId),
         meta_pixel_id: String(config.tracking.pixelId || '').trim() || undefined,
         sendContactPixel,
         event_id: eventId,
