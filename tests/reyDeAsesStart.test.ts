@@ -134,14 +134,18 @@ test("classic Template 8 binds the saved Bet30 card through preparation and hand
   for (const skin of ["bet30", "foreign-domain"] as const) {
     const {deps} = dependencies();
     const read = deps.db.landing;
-    deps.db.landing = async id => ({ ...(await read(id))!, config:{ template:"template8",ctaDestination:"atrio",multiSkinCode:"ganamos_plus",template8Cover:{cardCount:2,cards:[{targetProvider:"multi_skin"},{targetProvider:"multi_skin",multiSkinCode:skin}]} } });
+    deps.db.landing = async id => ({ ...(await read(id))!, config:{ template:"template8",ctaDestination:"atrio",gatewayEntry:{mode:"credentials",seconds:4},multiSkinCode:"ganamos_plus",template8Cover:{cardCount:2,cards:[{targetProvider:"multi_skin"},{targetProvider:"multi_skin",multiSkinCode:skin}]} } });
     const observed: unknown[] = [];
     deps.resolvePlayer = async input => {
       assert.equal(input.targetProvider,"multi_skin");
       return {manager_id:1035,agency_id:272,advisor_id:advisorId,advisor_slug:"gera",player_id:playerId,device_id:deviceId,player_provider_account_id:providerAccountId,target_provider:"multi_skin",created:false,provider_account_created:false};
     };
-    deps.resolveAccount = async input => { observed.push(input.skin_code); return {username:"fixtureuser",password:"fixture-password",platform:"multi_skin",created:false}; };
-    deps.createHandoff = async (...args) => { observed.push(args[5]); return {handoff_url:"https://gateway.example.com/start?t=fixture",expires_at:"2026-10-30T00:00:00Z",binding_created:false}; };
+    deps.resolveAccount = async input => { observed.push(input.skin_code); return {username:"fixtureuser",password:"fixture-password",platform:"multi_skin",created:true}; };
+    deps.createHandoff = async (...args) => {
+      observed.push(args[5]);
+      assert.deepEqual(args[8], { enabled: true, seconds: 4, continueButtonEnabled: true });
+      return {handoff_url:"https://gateway.example.com/start?t=fixture",expires_at:"2026-10-30T00:00:00Z",binding_created:false};
+    };
     const response = await handleReyStart(request({...validPayload,card_index:2,attribution:{skin_code:"jugamos"}}),deps);
     assert.equal(response.status,skin === "bet30" ? 200 : 503);
     assert.deepEqual(observed,skin === "bet30" ? ["bet30","bet30"] : []);
@@ -327,11 +331,31 @@ test("a returning player skips the new-account manual Continue prompt", async ()
   const read = deps.db.landing, resolve = deps.resolveAccount, handoff = deps.createHandoff;
   deps.db.landing = async id => {
     const row = (await read(id))!;
-    return { ...row, config: { ...(row.config as object), gatewayEntry: { mode: "credentials_manual", seconds: 2 } } };
+    return { ...row, config: { ...(row.config as object), template: "template9", gatewayEntry: { mode: "credentials_manual", seconds: 2 } },
+      landing_config: { layout: { template: 9 } } };
   };
   deps.resolveAccount = async input => ({ ...(await resolve(input)), created: false });
   const policies: unknown[] = [];
   deps.createHandoff = async (...args) => { policies.push(args[8]); return handoff(...args); };
   assert.equal((await handleReyStart(request(validPayload), deps)).status, 200);
   assert.deepEqual(policies, [{ enabled: false, seconds: 2, continueButtonEnabled: false }]);
+});
+
+test("classic Template 9 marks new accounts only when the saved mode shows credentials", async () => {
+  for (const mode of ["direct", "credentials", "credentials_manual"] as const) {
+    const { deps } = dependencies();
+    const read = deps.db.landing, handoff = deps.createHandoff;
+    deps.db.landing = async id => {
+      const row = (await read(id))!;
+      return { ...row, config: { ...(row.config as object), template: "template9", gatewayEntry: { mode, seconds: 4 } },
+        landing_config: { layout: { template: 9 } } };
+    };
+    const policies: unknown[] = [];
+    deps.createHandoff = async (...args) => { policies.push(args[8]); return handoff(...args); };
+    assert.equal((await handleReyStart(request(validPayload), deps)).status, 200);
+    assert.deepEqual(policies, [{
+      enabled: mode === "credentials", seconds: 4, continueButtonEnabled: mode !== "direct",
+      ...(mode !== "direct" ? { template9Created: true } : {}),
+    }]);
+  }
 });

@@ -4,6 +4,7 @@ import Template7FastView from '@/components/Template7FastView';
 import { getLandingConfig } from '@/lib/landing/getLandingConfig';
 import { gatewayOriginFor } from '@/lib/reyDeAses/gatewayOrigins';
 import { renderClassicTemplate10InlineHtml } from '@/lib/template7/shared.cjs';
+import { usesAtrioTemplate } from '@/lib/landing/template-classification';
 
 export const revalidate = 60;
 export const dynamic = 'force-static';
@@ -23,7 +24,7 @@ export default async function LandingPage({ params }: { params: Promise<{ slug: 
 
   // Templates 1-6 keep their proven rendering/tracking path unchanged.
   // The T7 fragment includes prewarm, Pixel, journey and Contact exactly once.
-  if (config.layout?.template === 7 || config.layout?.template === 8 || config.layout?.template === 9) {
+  if (usesAtrioTemplate(config.layout?.template ?? 0)) {
     return <Template7FastView slug={slug} config={config} />;
   }
 
