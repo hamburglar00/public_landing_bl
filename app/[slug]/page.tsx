@@ -3,6 +3,7 @@ import Landing from '@/components/Landing';
 import Template7FastView from '@/components/Template7FastView';
 import { getLandingConfig } from '@/lib/landing/getLandingConfig';
 import { gatewayOriginFor } from '@/lib/reyDeAses/gatewayOrigins';
+import { renderClassicTemplate10InlineHtml } from '@/lib/template7/shared.cjs';
 
 export const revalidate = 60;
 export const dynamic = 'force-static';
@@ -13,6 +14,11 @@ export default async function LandingPage({ params }: { params: Promise<{ slug: 
 
   if (!config) {
     notFound();
+  }
+
+  if (config.layout?.template === 10) {
+    const html = renderClassicTemplate10InlineHtml({ slug, config });
+    return <div data-template10-fast dangerouslySetInnerHTML={{ __html: html }} />;
   }
 
   // Templates 1-6 keep their proven rendering/tracking path unchanged.

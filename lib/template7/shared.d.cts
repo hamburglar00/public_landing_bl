@@ -10,6 +10,9 @@ export function renderClassicPublicLandingHtml(
   params: { slug: string; config: LandingConfig; canonicalUrl?: string },
   deviceIdScript: string,
 ): string;
+export function renderClassicTemplate10InlineHtml(
+  params: { slug: string; config: LandingConfig },
+): string;
 export function renderClassicTemplate7Html(
   params: { slug: string; config: LandingConfig; canonicalUrl?: string },
   deviceIdScript: string,
