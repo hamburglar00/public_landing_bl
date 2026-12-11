@@ -10,6 +10,7 @@ export type StartRequest = {
   landing_slug: string;
   name: string;
   phone?: string;
+  player_password?: string;
   device_id: string;
   atrio_client_id: string;
   advisor_id: string;
@@ -51,6 +52,7 @@ export type Api2ResolveAccountRequest = {
   external_user_id: string;
   request_id?: string;
   name: string;
+  playerPassword?: { value?: string };
   advisor_id: string;
   advisor_slug: string;
   target_provider: TargetProvider;

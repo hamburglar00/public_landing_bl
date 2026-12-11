@@ -29,6 +29,10 @@ test("classic account adapter uses supported PBAdmin providers and preserves ext
     await assert.rejects(resolveTargetAccount({ ...input, target_provider: "rey_de_ases" }), /upstream_unavailable/);
     globalThis.fetch = async () => Response.json({ code: "access_denied" }, { status: 401 });
     await assert.rejects(resolveTargetAccount({ ...input, target_provider: "rey_de_ases" }), /upstream_unavailable/);
+    globalThis.fetch = async () => Response.json({ code: "player_password_required", error: { retryable: false } }, { status: 422 });
+    await assert.rejects(resolveTargetAccount({ ...input, target_provider: "rey_de_ases", playerPassword: {} }), {
+      code: "player_password_required", retryable: false,
+    });
     delete process.env.API2_API_KEY;
     globalThis.fetch = async () => { throw new Error("No request is allowed without credentials"); };
     await assert.rejects(resolveTargetAccount({ ...input, target_provider: "rey_de_ases" }), /api2_not_configured/);

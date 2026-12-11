@@ -84,6 +84,8 @@ export function parsePayload(value: unknown): StartRequest | null {
   if (!promo || promo.length > 128 || /[\x00-\x1f\x7f]/.test(promo)) return null;
   if (data.phone !== undefined && (typeof data.phone !== "string" || data.phone.length > 32)) return null;
   const phone = typeof data.phone === "string" ? normalizeArgentinaWhatsapp(data.phone) : "";
+  const playerPassword = data.player_password;
+  if (playerPassword !== undefined && (typeof playerPassword !== "string" || !/^[A-Za-z0-9]{6,12}$/.test(playerPassword))) return null;
   if (data.attribution !== undefined && (!data.attribution || typeof data.attribution !== "object" || Array.isArray(data.attribution))) return null;
   const attribution: Record<string, string> = {};
   for (const key of ATTRIBUTION_KEYS) {
@@ -99,7 +101,7 @@ export function parsePayload(value: unknown): StartRequest | null {
     landing_id: String(data.landing_id), landing_slug: String(data.landing_slug), name,
     device_id: String(data.device_id), atrio_client_id: String(data.atrio_client_id),
     advisor_id: String(data.advisor_id), advisor_slug: String(data.advisor_slug), promo_code: promo,
-    ...(phone ? { phone } : {}), attribution,
+    ...(phone ? { phone } : {}), ...(playerPassword !== undefined ? { player_password: playerPassword } : {}), attribution,
   };
 }
 
@@ -211,6 +213,8 @@ export async function handleTemplate7Start(request: Request, deps: StartDependen
       external_user_id: player.player_id, ...("request_id" in trace ? { request_id: String(trace.request_id) } : {}),
           manager_id: player.manager_id, agency_id:player.agency_id, name: payload.name, advisor_id: assigned.advisorId,
       advisor_slug: assigned.advisorSlug, target_provider: provider, ...(skinCode ? { skin_code: skinCode } : {}),
+      ...(effectiveConfig.template === "template9" && effectiveConfig.template9PlayerPasswordEnabled === true
+        ? { playerPassword: { value: payload.player_password } } : {}),
     }), undefined, trace);
     const accountMs = Math.round(performance.now() - accountStartedAt);
     if (account.created && account.platform === provider && account.username && account.password) {
@@ -243,7 +247,7 @@ export async function handleTemplate7Start(request: Request, deps: StartDependen
     return response;
   } catch (error) {
     if (error instanceof TargetIntegrationError) {
-      const response = json({ error: error.code, retryable: error.retryable }, 503);
+      const response = json({ error: error.code, retryable: error.retryable }, error.code === "player_password_required" ? 422 : 503);
       if (error.provisionTiming) response.headers.set("Server-Timing", error.provisionTiming);
       return response;
     }

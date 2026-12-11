@@ -17,7 +17,7 @@ import { canonicalStartHandoffUrl } from "./handoff-url";
 import { gatewayOriginFor } from "./gatewayOrigins";
 
 export class TargetIntegrationError extends Error {
-  constructor(public readonly code: "api2_not_configured" | "integration_pending" | "upstream_unavailable", public readonly retryable = code === "upstream_unavailable", public readonly provisionTiming = "") {
+  constructor(public readonly code: "api2_not_configured" | "integration_pending" | "upstream_unavailable" | "player_password_required", public readonly retryable = code === "upstream_unavailable", public readonly provisionTiming = "") {
     super(code);
   }
 }
@@ -127,6 +127,10 @@ export async function resolveTargetAccount(request: Api2ResolveAccountRequest): 
   const pending = api2Readiness();
   if (pending) throw new TargetIntegrationError(pending);
   const platforms: Record<TargetProvider, number> = { ases_del_norte: 1, ganamos_net: 2, rey_de_ases: 5, multi_skin: 7 };
+  const creationOnly = ["ganamos_net", "multi_skin"].includes(request.target_provider);
+  const creationMode = request.playerPassword
+    ? (creationOnly ? "create_only_with_player_password" : "complete_with_player_password")
+    : (creationOnly ? "create_only" : undefined);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 35_000);
   try {
@@ -135,11 +139,13 @@ export async function resolveTargetAccount(request: Api2ResolveAccountRequest): 
       headers: { apikey: process.env.API2_API_KEY!, apisecret: process.env.API2_API_SECRET!, "Content-Type": "application/json",
         ...(request.request_id ? { "X-Request-Id": request.request_id } : {}) },
       body: JSON.stringify({ external_user_id: request.external_user_id, name: request.name, advisor_id: request.advisor_id, agency_id:request.agency_id,
-        ...(["ganamos_net", "multi_skin"].includes(request.target_provider) ? { creation_mode: "create_only" } : {}) }),
+        creation_mode: creationMode, player_password: request.playerPassword?.value }),
     });
     const provisionTiming = safeProvisionTiming(response.headers.get("server-timing"));
     if (!response.ok) {
       const failure = await response.json().catch(() => null);
+      if (response.status === 422 && failure?.code === "player_password_required")
+        throw new TargetIntegrationError("player_password_required", false, provisionTiming);
       logUpstreamDiagnostic("landing_classic.gateway_entry", "api2.player_provision", response.status, failure);
       const retryable = failure?.error?.retryable === true ||
         (failure?.error?.retryable !== false && [408, 429, 500, 502, 503, 504].includes(response.status));
