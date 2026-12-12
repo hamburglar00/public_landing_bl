@@ -5,6 +5,7 @@ import { captureLandingResolution } from '@/lib/landing/resolution';
 import { getLandingPhone } from '@/lib/landing/getLandingPhone';
 import { notifyTemplate6CardClick } from '@/lib/landing/notifyTemplate6CardClick';
 import type { LandingConfig } from '@/lib/landing/types';
+import { installEntryFunnel, type EntryFunnelClient } from '@/lib/landing/entryFunnel.client';
 import { validInlineEmail } from '@/lib/tracking/inlineEmail';
 import { getLandingFbc, type LandingAttribution } from '@/lib/tracking/landingFbc';
 import { META_EBP_COLLECTOR_URL } from '@/lib/meta/ebpAssetManifest';
@@ -845,6 +846,46 @@ export default function WhatsAppButton({
   }
 
   const leadCaptureFields = config.leadCapture?.fields ?? {};
+  const pilotDiagnostics = useRef<EntryFunnelClient | undefined>(undefined);
+  const pilotEnabled = config.whatsappPilotDiagnostics === true && !isAtrioDestination(config);
+  const pilotPhoneCountryCode = config.tracking.phoneCountryCode || '54';
+  useEffect(() => {
+    if (!pilotEnabled) return;
+    const funnel = installEntryFunnel({
+      landingId: config.id,
+      template: config.layout?.template || 1,
+      whatsappPilotDiagnostics: true,
+      telemetry: { engine: 'classic' },
+    });
+    if (!funnel) return;
+    pilotDiagnostics.current = funnel;
+    const focusSeen = new Set<string>();
+    const validSeen = new Set<string>();
+    function observeField(event: Event) {
+      const input = event.target;
+      if (!(input instanceof HTMLInputElement)) return;
+      const modalInput = input.classList.contains('public-lead-capture__input');
+      if (!modalInput && !input.hasAttribute('data-inline-email-input')) return;
+      const kind = input.type === 'tel' ? 'phone' : input.type === 'email' ? 'email' : 'name';
+      if (event.type === 'focusin') {
+        if (focusSeen.has(kind)) return;
+        focusSeen.add(kind);
+        funnel?.emit('wa_' + kind + '_focus');
+        return;
+      }
+      const value = input.value.trim();
+      if (validSeen.has(kind) || !value) return;
+      if (kind === 'email' && !validInlineEmail(value)) return;
+      if (kind === 'phone' && !normalizeLandingPhone(value, pilotPhoneCountryCode)) return;
+      validSeen.add(kind);
+      funnel?.emit('wa_' + kind + '_valid');
+    }
+    for (const name of ['focusin', 'focusout', 'input']) document.addEventListener(name, observeField);
+    return () => {
+      pilotDiagnostics.current = undefined;
+      for (const name of ['focusin', 'focusout', 'input']) document.removeEventListener(name, observeField);
+    };
+  }, [config.id, config.layout?.template, pilotEnabled, pilotPhoneCountryCode]);
   const leadCaptureEnabled =
     config.leadCapture?.enabled === true &&
     templateVariant !== 'template7' &&
@@ -874,6 +915,12 @@ export default function WhatsAppButton({
   }
 
   function continueFromLeadCapture(capture: LeadCaptureValues | null) {
+    pilotDiagnostics.current?.emit(capture ? 'wa_form_submitted' : 'wa_form_skipped');
+    if (capture && pilotDiagnostics.current &&
+        (capture.email?.trim() && !validInlineEmail(capture.email.trim()) ||
+         capture.phone?.trim() && !normalizeLandingPhone(capture.phone.trim(), pilotPhoneCountryCode))) {
+      pilotDiagnostics.current.emit('wa_form_invalid');
+    }
     closeLeadCaptureModal();
     void handleClick(capture);
   }
@@ -885,6 +932,8 @@ export default function WhatsAppButton({
       return;
     }
     if (leadCaptureEnabled && !clickLockRef.current && !isLoading && !isDisabled) {
+      pilotDiagnostics.current?.emit('wa_cta_tapped');
+      pilotDiagnostics.current?.emit('wa_form_opened');
       const inlineEmail = readInlineEmail();
       if (leadCaptureFields.email === true && config.emailCapture?.enabled === true) {
         setLeadCaptureForm((prev) => ({ ...prev, email: inlineEmail }));
@@ -909,6 +958,11 @@ export default function WhatsAppButton({
     if (clickLockRef.current || isLoading || isDisabled) return;
     if (templateVariant === 'template7' && !String(leadCaptureValues?.firstName || '').trim()) return;
     if (templateVariant === 'template7') setTemplate7Error('');
+    if (pilotDiagnostics.current) {
+      if (!leadCaptureOpen && !autoStart) pilotDiagnostics.current.emit('wa_cta_tapped');
+      pilotDiagnostics.current.beginAttempt();
+      pilotDiagnostics.current.emit('cta_clicked');
+    }
 
     clickLockRef.current = true;
     setIsLoading(true);
@@ -1021,6 +1075,7 @@ export default function WhatsAppButton({
         phoneData?.phone || '',
         config.tracking.phoneCountryCode || '54'
       );
+      pilotDiagnostics.current?.emit('stage_timing', { phase: 'destination_request', duration_ms: Date.now() - tapStartedAt });
       const redirectUrl = gatewayMode ? '' : atrioMode
         ? buildAtrioRedirectUrl(
           config.tracking.atrioRedirectUrl,
@@ -1031,6 +1086,7 @@ export default function WhatsAppButton({
       const workspaceCurrency = resolveWorkspaceCurrency(config);
 
       if ((!atrioMode && !phone) || (atrioMode && !gatewayMode && !redirectUrl)) {
+        pilotDiagnostics.current?.emit('entry_error', { error_stage: 'destination', error_code: 'destination_unavailable' });
         setIsDisabled(true);
         if (noPhoneTimeoutRef.current) {
           clearTimeout(noPhoneTimeoutRef.current);
@@ -1207,9 +1263,12 @@ export default function WhatsAppButton({
         window.location.assign(handoffUrl);
       } else {
         await new Promise((resolve) => setTimeout(resolve, 180));
+        pilotDiagnostics.current?.emit('outbound_requested');
+        pilotDiagnostics.current?.flush(true);
         window.location.assign(redirectUrl);
       }
     } catch {
+      pilotDiagnostics.current?.emit('entry_error', { error_stage: 'destination', error_code: 'network_error' });
       clickLockRef.current = false;
       if (templateVariant === 'template7') setTemplate7Error('No pudimos abrir tu cuenta ahora. Por favor, intentá de nuevo.');
     } finally {
