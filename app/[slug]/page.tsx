@@ -17,7 +17,7 @@ export default async function LandingPage({ params }: { params: Promise<{ slug: 
     notFound();
   }
 
-  if (config.layout?.template === 10) {
+  if (config.layout?.template === 10 || config.layout?.template === 11) {
     const html = renderClassicTemplate10InlineHtml({ slug, config });
     return <div data-template10-fast dangerouslySetInnerHTML={{ __html: html }} />;
   }

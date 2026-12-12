@@ -11,6 +11,7 @@ export type LandingConfig = {
     postUrl: string;
     landingTag: string;
     sendContactPixel?: boolean;
+    metaMatrix?: import("../tracking/landingMetaMatrix").LandingMetaMatrix;
     ctaDestination?: 'whatsapp' | 'atrio' | string;
     target_provider?: 'rey_de_ases' | 'multi_skin' | 'ases_del_norte' | 'ganamos_net';
     skin_code?: import('../multi-skin-catalog').MultiSkinCode;

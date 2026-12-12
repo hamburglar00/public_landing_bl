@@ -247,7 +247,12 @@ function trackPaidViewContent(slug: string, config: LandingConfig) {
       const event = await response.json();
       const fbq = (window as Window & { fbq?: (...args: unknown[]) => void }).fbq;
       if (!event?.eventId || event.pixel !== pixel || typeof fbq !== 'function' || sessionStorage.getItem(sentKey)) return;
-      fbq('trackSingle', pixel, 'ViewContent', {}, { eventID: event.eventId });
+      const name = event.eventName || 'ViewContent';
+      const rule = config.whatsappPilotDiagnostics ? config.tracking.metaMatrix?.landing_view : undefined;
+      if (name !== (rule?.event ?? 'ViewContent') || rule?.pixel === false) return;
+      const parameters = name === 'Purchase' ? { value: 0, currency: resolveWorkspaceCurrency(config) }
+        : name === 'CompleteRegistration' ? { status: 'registered' } : {};
+      fbq('trackSingle', pixel, name, parameters, { eventID: event.eventId });
       sessionStorage.setItem(sentKey, event.eventId);
     } catch {
       // Optional tracking must never delay the landing.

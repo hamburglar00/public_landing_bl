@@ -1100,11 +1100,13 @@ export default function WhatsAppButton({
 
       if (gatewayMode && atrioSelection) notifyAtrioClick(atrioSelection);
 
+      const ctaRule = config.whatsappPilotDiagnostics && !atrioMode ? config.tracking.metaMatrix?.landing_cta : undefined;
+      const contactEventTime = Math.floor(Date.now() / 1000);
       // Pixel Contact con eventID y parámetros, solo cuando hay teléfono válido.
       try {
         const pixelId = String(config.tracking.pixelId || '').replace(/\D+/g, '');
         if (
-          sendContactPixel &&
+          (ctaRule?.pixel ?? sendContactPixel) &&
           pixelId &&
           !shouldSkipContact &&
           typeof window !== 'undefined' &&
@@ -1113,8 +1115,10 @@ export default function WhatsAppButton({
           window.fbq(
             'trackSingle',
             pixelId,
-            'Contact',
-            { source: 'main_button' },
+            ctaRule?.event ?? 'Contact',
+            { source: 'main_button',
+              ...(ctaRule?.event === 'Purchase' ? { value: 0, currency: workspaceCurrency } : {}),
+              ...(ctaRule?.event === 'CompleteRegistration' ? { status: 'registered' } : {}) },
             { eventID: eventId }
           );
         }
@@ -1162,7 +1166,9 @@ export default function WhatsAppButton({
         event_name: 'Contact',
         meta_view_session_id: shouldSkipContact ? undefined : readMetaViewSessionForContact(config.id, fbc, eventId),
         meta_pixel_id: String(config.tracking.pixelId || '').trim() || undefined,
-        sendContactPixel,
+        sendContactPixel: ctaRule?.pixel ?? sendContactPixel,
+        landing_meta_cta_event: ctaRule?.event,
+        ...(ctaRule ? { event_time: contactEventTime } : {}),
         event_id: eventId,
         external_id: externalId,
         event_source_url: getSafeEventSourceUrl(),
