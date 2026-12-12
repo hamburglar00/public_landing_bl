@@ -870,7 +870,7 @@ export default function WhatsAppButton({
       if (event.type === 'focusin') {
         if (focusSeen.has(kind)) return;
         focusSeen.add(kind);
-        funnel?.emit('wa_' + kind + '_focus');
+        funnel?.emit('wa_' + kind + '_focus', { flow_scoped: true });
         return;
       }
       const value = input.value.trim();
@@ -878,7 +878,7 @@ export default function WhatsAppButton({
       if (kind === 'email' && !validInlineEmail(value)) return;
       if (kind === 'phone' && !normalizeLandingPhone(value, pilotPhoneCountryCode)) return;
       validSeen.add(kind);
-      funnel?.emit('wa_' + kind + '_valid');
+      funnel?.emit('wa_' + kind + '_valid', { flow_scoped: true });
     }
     for (const name of ['focusin', 'focusout', 'input']) document.addEventListener(name, observeField);
     return () => {
@@ -915,11 +915,11 @@ export default function WhatsAppButton({
   }
 
   function continueFromLeadCapture(capture: LeadCaptureValues | null) {
-    pilotDiagnostics.current?.emit(capture ? 'wa_form_submitted' : 'wa_form_skipped');
+    pilotDiagnostics.current?.emit(capture ? 'wa_form_submitted' : 'wa_form_skipped', { flow_scoped: true });
     if (capture && pilotDiagnostics.current &&
         (capture.email?.trim() && !validInlineEmail(capture.email.trim()) ||
          capture.phone?.trim() && !normalizeLandingPhone(capture.phone.trim(), pilotPhoneCountryCode))) {
-      pilotDiagnostics.current.emit('wa_form_invalid');
+      pilotDiagnostics.current.emit('wa_form_invalid', { flow_scoped: true });
     }
     closeLeadCaptureModal();
     void handleClick(capture);
@@ -932,8 +932,8 @@ export default function WhatsAppButton({
       return;
     }
     if (leadCaptureEnabled && !clickLockRef.current && !isLoading && !isDisabled) {
-      pilotDiagnostics.current?.emit('wa_cta_tapped');
-      pilotDiagnostics.current?.emit('wa_form_opened');
+      pilotDiagnostics.current?.emit('wa_cta_tapped', { flow_scoped: true });
+      pilotDiagnostics.current?.emit('wa_form_opened', { flow_scoped: true });
       const inlineEmail = readInlineEmail();
       if (leadCaptureFields.email === true && config.emailCapture?.enabled === true) {
         setLeadCaptureForm((prev) => ({ ...prev, email: inlineEmail }));
@@ -959,8 +959,7 @@ export default function WhatsAppButton({
     if (templateVariant === 'template7' && !String(leadCaptureValues?.firstName || '').trim()) return;
     if (templateVariant === 'template7') setTemplate7Error('');
     if (pilotDiagnostics.current) {
-      if (!leadCaptureOpen && !autoStart) pilotDiagnostics.current.emit('wa_cta_tapped');
-      pilotDiagnostics.current.beginAttempt();
+      if (!leadCaptureOpen && !autoStart) pilotDiagnostics.current.emit('wa_cta_tapped', { flow_scoped: true });
       pilotDiagnostics.current.emit('cta_clicked');
     }
 
