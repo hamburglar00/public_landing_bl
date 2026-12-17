@@ -1,7 +1,7 @@
 import { LandingConfig } from '@/lib/landing/types';
 
 // Keep public normalization in sync with the Builder reader after Edge Function changes.
-const BUILDER_CONFIG_CACHE_VERSION = '4';
+const BUILDER_CONFIG_CACHE_VERSION = '5';
 
 export async function getLandingConfig(name: string): Promise<LandingConfig | null> {
   const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

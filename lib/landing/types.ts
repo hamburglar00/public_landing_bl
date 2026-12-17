@@ -5,6 +5,7 @@ export type LandingConfig = {
   name: string;
   comment: string;
   workspaceCurrency?: 'ARS' | 'PYG' | string;
+  whatsappPilotDiagnostics?: boolean;
   tracking: {
     pixelId: string;
     postUrl: string;
