@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { getLandingConfig } from "../lib/landing/getLandingConfig";
 import { getOrCreateDeviceId, DEVICE_ID_COOKIE, DEVICE_ID_STORAGE_KEY } from "../lib/reyDeAses/deviceId";
 import { handleReyStart, type StartDependencies } from "../lib/reyDeAses/start.server";
 import { createProviderHandoff, createReyHandoff, resolveInternalChatPlayer } from "../lib/reyDeAses/integrations.server";
@@ -357,5 +358,40 @@ test("classic Template 9 marks new accounts only when the saved mode shows crede
       enabled: mode === "credentials", seconds: 4, continueButtonEnabled: mode !== "direct",
       ...(mode !== "direct" ? { template9Created: true } : {}),
     }]);
+  }
+});
+
+test("Classic enforces the T9 rollout on cached config and direct account creation", async t => {
+  const saved = { TEMPLATE9_PLAYER_PASSWORD_ENABLED: process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED,
+    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY };
+  const previous = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = previous;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.invalid";
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "fixture";
+  globalThis.fetch = async () => Response.json({ name: "fixture", template7Capture: { whatsapp: true, playerPassword: true } });
+  for (const enabled of [false, true]) {
+    if (enabled) process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED = "true";
+    else delete process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED;
+    const config = await getLandingConfig("fixture");
+    assert.equal(config?.template7Capture?.whatsapp, true);
+    assert.equal(config?.template7Capture?.playerPassword, enabled ? true : undefined);
+    const { deps } = dependencies();
+    const landing = (await deps.db.landing(landingId))!;
+    deps.db.landing = async () => ({ ...landing, config: { template: "template9", ctaDestination: "atrio", template9PlayerPasswordEnabled: true },
+      landing_config: { layout: { template: 9 } } });
+    const submitted: unknown[] = [];
+    deps.resolveAccount = async input => {
+      submitted.push(input.playerPassword);
+      return { username: "secret-user", password: "secret-pass", platform: "rey_de_ases", created: true };
+    };
+    const response = await handleReyStart(request({ ...validPayload, player_password: "Fixture78" }), deps);
+    assert.equal(response.status, 200);
+    assert.deepEqual(submitted, [enabled ? { value: "Fixture78" } : undefined]);
   }
 });

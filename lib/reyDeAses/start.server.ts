@@ -213,7 +213,8 @@ export async function handleTemplate7Start(request: Request, deps: StartDependen
       external_user_id: player.player_id, ...("request_id" in trace ? { request_id: String(trace.request_id) } : {}),
           manager_id: player.manager_id, agency_id:player.agency_id, name: payload.name, advisor_id: assigned.advisorId,
       advisor_slug: assigned.advisorSlug, target_provider: provider, ...(skinCode ? { skin_code: skinCode } : {}),
-      ...(effectiveConfig.template === "template9" && effectiveConfig.template9PlayerPasswordEnabled === true
+      ...(process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED === "true" &&
+          effectiveConfig.template === "template9" && effectiveConfig.template9PlayerPasswordEnabled === true
         ? { playerPassword: { value: payload.player_password } } : {}),
     }), undefined, trace);
     const accountMs = Math.round(performance.now() - accountStartedAt);

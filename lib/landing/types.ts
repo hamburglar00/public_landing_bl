@@ -110,6 +110,7 @@ export type LandingConfig = {
   };
   template7Capture?: {
     whatsapp?: boolean;
+    playerPassword?: boolean;
   };
   emailCapture?: { enabled?: boolean };
   layout: {

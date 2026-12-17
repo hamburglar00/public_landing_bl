@@ -35,5 +35,9 @@ export async function getLandingConfig(name: string): Promise<LandingConfig | nu
     return null;
   }
 
+  // Cached configuration must not re-enable the field after a rollout change.
+  if (data.template7Capture?.playerPassword && process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED !== 'true') {
+    delete data.template7Capture.playerPassword;
+  }
   return data;
 }
