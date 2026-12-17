@@ -22,6 +22,19 @@ test("classic account adapter uses supported PBAdmin providers and preserves ext
       assert.deepEqual(await resolveTargetAccount({ ...input, target_provider: provider }), {
         username: "test-user", password: "test-password", platform: provider, created: true, externalAccountId: "player-id",
       });
+
+      const chosen = "Prueba789";
+      globalThis.fetch = async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        assert.equal(body.creation_mode, provider === "ganamos_net" || provider === "multi_skin"
+          ? "create_only_with_player_password" : "complete_with_player_password");
+        assert.equal(body.player_password, chosen);
+        return Response.json({ success: true, username: "test-user", password: chosen, platform, is_new: true });
+      };
+      const withPassword = await resolveTargetAccount({
+        ...input, target_provider: provider, playerPassword: { value: chosen },
+      });
+      assert.equal(withPassword.password, chosen);
     }
     globalThis.fetch = async () => Response.json({success:true,username:'wrong-provider',password:'secret',platform:2,is_new:true});
     await assert.rejects(resolveTargetAccount({ ...input, target_provider: "multi_skin" }), /upstream_unavailable/);
