@@ -61,6 +61,22 @@ test("classic entry records confirmed new accounts internally and never recovere
   }
 });
 
+test("invalid tracking cookies are dropped without blocking a Classic account", async () => {
+  const { deps } = dependencies();
+  const original = deps.resolveAccount;
+  deps.resolveAccount = async input => ({ ...await original(input), created: true });
+  const events: Parameters<NonNullable<StartDependencies["recordAccountCreated"]>>[0][] = [];
+  deps.recordAccountCreated = input => { events.push(input); };
+  const result = await handleReyStart(request({ ...validPayload, attribution: {
+    fbp: "fb.1.123.abc", fbc: "x".repeat(600), external_id: "invalid@example.org",
+  } }), deps);
+  assert.equal(result.status, 200);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].meta?.fbp, undefined);
+  assert.equal(events[0].meta?.fbc, undefined);
+  assert.equal(events[0].meta?.externalId, "");
+});
+
 test("classic entry keeps working when internal statistics cannot be scheduled", async () => {
   const { deps } = dependencies();
   deps.recordAccountCreated = () => { throw new Error("statistics unavailable"); };
@@ -70,7 +86,7 @@ test("classic entry keeps working when internal statistics cannot be scheduled",
 const validPayload = {
   landing_id: landingId, landing_slug: "landing-7", name: "Martín", device_id: deviceId,
   atrio_client_id: clientId, advisor_id: advisorId, advisor_slug: "gera", promo_code: "LP-a1b2",
-  attribution: { utm_campaign: "campana", fbp: "fb.1.123.abc" },
+  attribution: { utm_campaign: "campana", fbp: `fb.1.${Date.now()}.123456.sdk` },
 };
 
 function request(payload: unknown, headers: Record<string, string> = {}): Request {

@@ -1,3 +1,4 @@
+import { metaVisit, visitCookie } from "../tracking/metaVisit";
 import { gatewayEntryWait, type GatewayEntryWait } from "../landing/gatewayEntry";
 import { entryRequestTrace } from "../landing/entryFunnel.server";
 import { timedServerStage, logServerFlowTotal, template7ServerTiming, type Template7StageTimings } from "./performance.server";
@@ -90,11 +91,17 @@ export function parsePayload(value: unknown): StartRequest | null {
   const attribution: Record<string, string> = {};
   for (const key of ATTRIBUTION_KEYS) {
     const field = (data.attribution as Record<string, unknown> | undefined)?.[key];
+    if (key === "fbc" || key === "fbp") {
+      const cookie = visitCookie(key, field);
+      if (cookie) attribution[key] = cookie;
+      continue;
+    }
     if (field !== undefined && (typeof field !== "string" || field.length > 500 || /[\x00-\x1f\x7f]/.test(field))) return null;
     if (key === "landing_resolution" && field && !["url_parameter", "path", "automatic"].includes(String(field))) return null;
     if (field) attribution[key] = field;
   }
   return {
+    metaVisit: metaVisit(data.attribution, data.metaVisit),
     ...(validExperimentCohort(data.experiment_cohort) ? { experiment_cohort: data.experiment_cohort } : {}),
     ...(funnel && funnel.landing_id === data.landing_id ? { entry_funnel: funnel } : {}),
     ...(data.card_index !== undefined ? { card_index: Number(data.card_index) } : {}),
@@ -222,7 +229,7 @@ export async function handleTemplate7Start(request: Request, deps: StartDependen
       try {
         deps.recordAccountCreated?.({ userId: landing.user_id, landingId: landing.id,
           promoCode: payload.promo_code, providerAccountId: player.player_provider_account_id, agencyId: player.agency_id,
-          meta: { request, landing, fbc: payload.attribution?.fbc, fbp: payload.attribution?.fbp } });
+          meta: { request, landing, ...payload.metaVisit, fbc: payload.attribution?.fbc, fbp: payload.attribution?.fbp } });
       } catch { /* Statistics must not change the account's normal handoff. */ }
     }
     const funnel = payload.entry_funnel ? { ...payload.entry_funnel, account_kind: account.created ? "new" as const : "existing" as const } : undefined;
